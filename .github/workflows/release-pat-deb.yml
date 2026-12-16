@@ -1,0 +1,101 @@
+name: Release Pat Debian amd64
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/release-pat-deb.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish pat_1.1.0.1_linux_amd64.deb
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout merged fork
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Debian build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debhelper libax25-dev build-essential curl
+
+      - name: Set up Node.js for the Pat web UI
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Rebuild embedded web assets (including address book)
+        working-directory: web
+        env:
+          NODE_OPTIONS: --openssl-legacy-provider
+        run: |
+          npm ci
+          npm run production
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Prepare Debian package version 1.1.0.1
+        run: |
+          {
+            echo 'pat (1.1.0.1) stable; urgency=medium'
+            echo
+            echo '  * Add address book with persistent contacts.'
+            echo '  * Send messages to one or more address book contacts.'
+            echo
+            echo " -- DragonSaphir <38431006+DragonSaphir@users.noreply.github.com>  $(date -R)"
+            echo
+            cat debian/changelog
+          } > debian/changelog.new
+          mv debian/changelog.new debian/changelog
+
+      - name: Build static libax25
+        run: ./make.bash libax25
+
+      - name: Build and test Debian package
+        run: dpkg-buildpackage -b -us -uc -d
+
+      - name: Rename and inspect Debian package
+        run: |
+          set -euo pipefail
+          test -f ../pat_1.1.0.1_amd64.deb
+          mv ../pat_1.1.0.1_amd64.deb pat_1.1.0.1_linux_amd64.deb
+          dpkg-deb --field pat_1.1.0.1_linux_amd64.deb Package Version Architecture
+          test "$(dpkg-deb --field pat_1.1.0.1_linux_amd64.deb Version)" = '1.1.0.1'
+          test "$(dpkg-deb --field pat_1.1.0.1_linux_amd64.deb Architecture)" = 'amd64'
+          test "$(dpkg-deb --contents pat_1.1.0.1_linux_amd64.deb | grep -c '/usr/bin/pat$')" -gt 0
+
+      - name: Create GitHub Release with Debian asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-notes.md <<'NOTES'
+          Pat 1.1.0.1 for Linux amd64 (DragonSaphir fork).
+
+          Changes:
+          - New Adressbuch section with callsign and real name.
+          - Add, edit and delete contacts.
+          - Compose Winlink messages to an individual contact or to selected contacts.
+
+          The package was built from the merged master branch with freshly
+          generated web assets and passes the project's build/test stage.
+          NOTES
+          if gh release view v1.1.0.1 >/dev/null 2>&1; then
+            gh release upload v1.1.0.1 pat_1.1.0.1_linux_amd64.deb --clobber
+          else
+            gh release create v1.1.0.1 pat_1.1.0.1_linux_amd64.deb \
+              --target "$GITHUB_SHA" \
+              --title 'Pat 1.1.0.1 – Adressbuch' \
+              --notes-file release-notes.md
+          fi
