@@ -591,3 +591,15 @@ input[type='radio'] {
     width: 100%;
   }
 }
+
+/* Address book */
+#addressbook {
+  .panel-heading { min-height: 54px; }
+  .table-responsive { margin-bottom: 0; }
+  .addressbook-actions {
+    white-space: nowrap;
+    .btn { margin-right: 5px; }
+  }
+  th:first-child, td:first-child { width: 35px; text-align: center; }
+  th:last-child { width: 145px; }
+}
