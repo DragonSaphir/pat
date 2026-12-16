@@ -12,8 +12,14 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish pat_1.1.0.1_linux_amd64.deb
-    runs-on: ubuntu-latest
+    name: Build and publish pat_1.1.0.2_linux_amd64.deb
+    # Use an older glibc/toolchain baseline for broad amd64 compatibility.
+    runs-on: ubuntu-22.04
+    env:
+      GOAMD64: v1
+      CFLAGS: -O2 -g -march=x86-64 -mtune=generic
+      CXXFLAGS: -O2 -g -march=x86-64 -mtune=generic
+      CGO_CXXFLAGS: -O2 -g -march=x86-64 -mtune=generic
     steps:
       - name: Checkout merged fork
         uses: actions/checkout@v4
@@ -23,7 +29,7 @@ jobs:
       - name: Install Debian build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y debhelper libax25-dev build-essential curl
+          sudo apt-get install -y debhelper libax25-dev build-essential curl binutils qemu-user
 
       - name: Set up Node.js for the Pat web UI
         uses: actions/setup-node@v4
@@ -46,13 +52,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Prepare Debian package version 1.1.0.1
+      - name: Prepare Debian package version 1.1.0.2
         run: |
           {
-            echo 'pat (1.1.0.1) stable; urgency=medium'
+            echo 'pat (1.1.0.2) stable; urgency=medium'
             echo
-            echo '  * Add address book with persistent contacts.'
-            echo '  * Send messages to one or more address book contacts.'
+            echo '  * Rebuild with the baseline x86-64 instruction set and older glibc.'
+            echo '  * Retain persistent address book and multi-recipient compose.'
             echo
             echo " -- DragonSaphir <38431006+DragonSaphir@users.noreply.github.com>  $(date -R)"
             echo
@@ -64,38 +70,68 @@ jobs:
         run: ./make.bash libax25
 
       - name: Build and test Debian package
-        run: dpkg-buildpackage -b -us -uc -d
+        run: |
+          set -euo pipefail
+          test "$(go env GOAMD64)" = v1
+          test "$(go env CGO_ENABLED)" = 1
+          export CGO_CFLAGS="$CFLAGS -I$PWD/.build/libax25-0.0.12-rc4"
+          export CGO_LDFLAGS="$PWD/.build/libax25-0.0.12-rc4/.libs/libax25.a"
+          test -f "$CGO_LDFLAGS"
+          dpkg-buildpackage -b -us -uc -d
 
       - name: Rename and inspect Debian package
         run: |
           set -euo pipefail
-          test -f ../pat_1.1.0.1_amd64.deb
-          mv ../pat_1.1.0.1_amd64.deb pat_1.1.0.1_linux_amd64.deb
-          dpkg-deb --field pat_1.1.0.1_linux_amd64.deb Package Version Architecture
-          test "$(dpkg-deb --field pat_1.1.0.1_linux_amd64.deb Version)" = '1.1.0.1'
-          test "$(dpkg-deb --field pat_1.1.0.1_linux_amd64.deb Architecture)" = 'amd64'
-          test "$(dpkg-deb --contents pat_1.1.0.1_linux_amd64.deb | grep -c '/usr/bin/pat$')" -gt 0
+          test -f ../pat_1.1.0.2_amd64.deb
+          mv ../pat_1.1.0.2_amd64.deb pat_1.1.0.2_linux_amd64.deb
+          dpkg-deb --field pat_1.1.0.2_linux_amd64.deb Package Version Architecture
+          test "$(dpkg-deb --field pat_1.1.0.2_linux_amd64.deb Version)" = '1.1.0.2'
+          test "$(dpkg-deb --field pat_1.1.0.2_linux_amd64.deb Architecture)" = 'amd64'
+          test "$(dpkg-deb --contents pat_1.1.0.2_linux_amd64.deb | grep -c '/usr/bin/pat$')" -gt 0
+
+      - name: Verify baseline CPU compatibility
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          dpkg-deb -x pat_1.1.0.2_linux_amd64.deb "$tmp"
+          binary="$tmp/usr/bin/pat"
+          go version -m "$binary" | tee "$tmp/buildinfo"
+          grep -q 'GOAMD64=v1' "$tmp/buildinfo"
+          readelf -n "$binary" | tee "$tmp/elf-notes"
+          if grep -Ei 'ISA needed:.*x86-64-v[234]' "$tmp/elf-notes"; then
+            echo "Unexpected elevated CPU ISA requirement"
+            exit 1
+          fi
+          mkdir -p "$tmp/home"
+          export HOME="$tmp/home"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_STATE_HOME="$HOME/.local/state"
+          "$binary" version
+          qemu-x86_64 -cpu qemu64 "$binary" version
 
       - name: Create GitHub Release with Debian asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.md <<'NOTES'
-          Pat 1.1.0.1 for Linux amd64 (DragonSaphir fork).
+          Pat 1.1.0.2 for Linux amd64 (DragonSaphir fork).
 
           Changes:
-          - New Adressbuch section with callsign and real name.
-          - Add, edit and delete contacts.
-          - Compose Winlink messages to an individual contact or to selected contacts.
+          - Rebuilt for the baseline AMD64 (x86-64-v1) instruction set.
+          - Built on Ubuntu 22.04 with older glibc for wider compatibility.
+          - Tested startup using QEMU's qemu64 CPU model.
+          - Retains all address book features from 1.1.0.1.
 
           The package was built from the merged master branch with freshly
           generated web assets and passes the project's build/test stage.
           NOTES
-          if gh release view v1.1.0.1 >/dev/null 2>&1; then
-            gh release upload v1.1.0.1 pat_1.1.0.1_linux_amd64.deb --clobber
+          if gh release view v1.1.0.2 >/dev/null 2>&1; then
+            gh release upload v1.1.0.2 pat_1.1.0.2_linux_amd64.deb --clobber
           else
-            gh release create v1.1.0.1 pat_1.1.0.1_linux_amd64.deb \
+            gh release create v1.1.0.2 pat_1.1.0.2_linux_amd64.deb \
               --target "$GITHUB_SHA" \
-              --title 'Pat 1.1.0.1 – Adressbuch' \
+              --title 'Pat 1.1.0.2 – AMD64 CPU compatibility' \
               --notes-file release-notes.md
           fi
