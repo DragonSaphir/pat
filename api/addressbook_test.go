@@ -8,10 +8,10 @@ func TestNormalizeContact(t *testing.T) {
 		want  AddressBookContact
 		ok    bool
 	}{
-		{AddressBookContact{" oe3abc ", " Max Muster "}, AddressBookContact{"OE3ABC", "Max Muster"}, true},
-		{AddressBookContact{"OE3ABC-9", "Max"}, AddressBookContact{"OE3ABC-9", "Max"}, true},
-		{AddressBookContact{"OE3ABC,OE3DEF", "Max"}, AddressBookContact{}, false},
-		{AddressBookContact{"OE3ABC", ""}, AddressBookContact{}, false},
+		{AddressBookContact{Callsign: " oe3abc ", Name: " Max Muster "}, AddressBookContact{Callsign: "OE3ABC", Name: "Max Muster"}, true},
+		{AddressBookContact{Callsign: "OE3ABC-9", Name: "Max"}, AddressBookContact{Callsign: "OE3ABC-9", Name: "Max"}, true},
+		{AddressBookContact{Callsign: "OE3ABC,OE3DEF", Name: "Max"}, AddressBookContact{}, false},
+		{AddressBookContact{Callsign: "OE3ABC", Name: ""}, AddressBookContact{}, false},
 	}
 	for _, tt := range tests {
 		got, ok := normalizeContact(tt.input)

@@ -6,9 +6,31 @@ export class AddressBook {
     this.contacts = [];
     this.selected = new Set();
     this.editing = null;
+    this.activeSection = 'contacts';
+    this.groups = [];
+    this.editingGroup = null;
+    this.groupEditorRequest = 0;
   }
 
   init() {
+    $('#addressbook_contacts_tab').on('click', () => this.switchSection('contacts'));
+    $('#addressbook_groups_tab').on('click', () => this.switchSection('groups'));
+    $('#addressbook_group_add').on('click', () => this.openGroupEditor());
+    $('#addressbook_group_form').on('submit', (event) => {
+      event.preventDefault();
+      this.saveGroup();
+    });
+    $('#addressbook_group_table tbody')
+      .on('click', '.group-edit', (event) => {
+        this.openGroupEditor($(event.currentTarget).closest('tr').data('groupId'));
+      })
+      .on('click', '.group-delete', (event) => {
+        this.removeGroup($(event.currentTarget).closest('tr').data('groupId'));
+      })
+      .on('click', '.group-compose', (event) => {
+        this.composeGroup($(event.currentTarget).closest('tr').data('groupId'));
+      });
+
     $('#addressbook_add').on('click', () => this.openEditor());
     $('#addressbook_form').on('submit', (event) => {
       event.preventDefault();
@@ -48,12 +70,29 @@ export class AddressBook {
   show() {
     $('#folder').hide();
     $('#addressbook').show();
-    this.load();
+    this.switchSection(this.activeSection);
   }
 
   hide() {
+    this.groupEditorRequest++;
     $('#addressbook').hide();
     $('#folder').show();
+  }
+
+  switchSection(section) {
+    this.activeSection = section;
+    this.groupEditorRequest++;
+    const groups = section === 'groups';
+    $('#addressbook_contacts_tab').toggleClass('active', !groups).attr('aria-pressed', String(!groups));
+    $('#addressbook_groups_tab').toggleClass('active', groups).attr('aria-pressed', String(groups));
+    $('#addressbook_contacts, #addressbook_add').toggle(!groups);
+    $('#addressbook_groups, #addressbook_group_add').toggle(groups);
+    $('#addressbook_error').hide();
+    if (groups) {
+      this.loadGroups();
+    } else {
+      this.load();
+    }
   }
 
   showError(message) {
@@ -151,6 +190,130 @@ export class AddressBook {
       this.selected.delete(callsign);
       this.load();
     }).fail((xhr) => this.showError(xhr.responseText || 'Löschen fehlgeschlagen.'));
+  }
+
+  loadGroups() {
+    $('#addressbook_group_table tbody').empty();
+    $.getJSON('/api/addressbook-groups')
+      .done((groups) => {
+        this.groups = groups;
+        if (this.activeSection !== 'groups') return;
+        $('#addressbook_error').hide();
+        this.renderGroups();
+      })
+      .fail((xhr) => {
+        if (this.activeSection === 'groups') {
+          this.showError(xhr.responseText || 'Gruppen konnten nicht geladen werden.');
+        }
+      });
+  }
+
+  renderGroups() {
+    const tbody = $('#addressbook_group_table tbody').empty();
+    if (!this.groups.length) {
+      tbody.append($('<tr>').append($('<td colspan="3" class="text-muted">').text('Noch keine Gruppen vorhanden.')));
+    }
+    this.groups.forEach((group) => {
+      const row = $('<tr>').data('groupId', group.id);
+      row.append($('<td>').text(group.name));
+      row.append($('<td>').text(group.callsigns.join(', ') || 'Keine Empfänger'));
+      const actions = $('<td class="addressbook-actions">');
+      [
+        ['group-edit', 'pencil', 'Bearbeiten'],
+        ['group-delete', 'trash', 'Löschen'],
+        ['group-compose', 'envelope', 'E-Mail verfassen'],
+      ].forEach(([cssClass, icon, title]) => {
+        const button = $('<button type="button" class="btn btn-default btn-sm">')
+          .addClass(cssClass)
+          .attr({ title, 'aria-label': title + ': ' + group.name })
+          .append($('<span>').addClass('glyphicon glyphicon-' + icon));
+        if (cssClass === 'group-compose') button.prop('disabled', !group.callsigns.length);
+        actions.append(button);
+      });
+      tbody.append(row.append(actions));
+    });
+  }
+
+  openGroupEditor(id = null) {
+    // Always use the current address book, not an old copy from the other tab.
+    const request = ++this.groupEditorRequest;
+    const contactsRequest = $.getJSON('/api/addressbook');
+    const groupRequest = id
+      ? $.getJSON('/api/addressbook-groups/' + encodeURIComponent(id))
+      : $.Deferred().resolve(null).promise();
+    Promise.all([contactsRequest, groupRequest]).then(([contacts, group]) => {
+      if (request !== this.groupEditorRequest || this.activeSection !== 'groups') return;
+      this.editingGroup = group ? group.id : null;
+      $('#addressbook_group_modal_title').text(group ? 'Gruppe bearbeiten' : 'Gruppe hinzufügen');
+      $('#addressbook_group_name').val(group ? group.name : '');
+      $('#addressbook_group_form_error').hide();
+      const selected = new Set(group ? group.member_ids : []);
+      const list = $('#addressbook_group_members').empty();
+      if (!contacts.length) {
+        list.append($('<p class="text-muted">').text('Noch keine Kontakte im Adressbuch.'));
+      }
+      contacts.forEach((contact) => {
+        const checkbox = $('<input type="checkbox" class="addressbook-group-member">')
+          .val(contact.id)
+          .prop('checked', selected.has(contact.id));
+        const label = $('<label>').append(checkbox).append(document.createTextNode(contact.callsign + ' – ' + contact.name));
+        list.append($('<div class="checkbox">').append(label));
+      });
+      $('#addressbook_group_modal').one('shown.bs.modal', () => $('#addressbook_group_name').focus());
+      $('#addressbook_group_modal').modal('show');
+    }).catch((xhr) => {
+      if (request === this.groupEditorRequest) {
+        this.showError(xhr.responseText || 'Gruppe konnte nicht geöffnet werden.');
+      }
+    });
+  }
+
+  saveGroup() {
+    const name = $('#addressbook_group_name').val().trim();
+    if (!name) {
+      $('#addressbook_group_form_error').text('Bitte einen Gruppennamen eintragen.').show();
+      return;
+    }
+    const member_ids = $('#addressbook_group_members .addressbook-group-member:checked')
+      .map((_, checkbox) => checkbox.value).get();
+    const id = this.editingGroup;
+    const url = id ? '/api/addressbook-groups/' + encodeURIComponent(id) : '/api/addressbook-groups';
+    $('#addressbook_group_save').prop('disabled', true);
+    $.ajax({
+      url,
+      method: id ? 'PUT' : 'POST',
+      contentType: 'application/json',
+      data: JSON.stringify({ name, member_ids }),
+    }).done(() => {
+      $('#addressbook_group_modal').modal('hide');
+      this.loadGroups();
+    }).fail((xhr) => {
+      $('#addressbook_group_form_error').text(xhr.responseText || 'Speichern fehlgeschlagen.').show();
+    }).always(() => $('#addressbook_group_save').prop('disabled', false));
+  }
+
+  removeGroup(id) {
+    const group = this.groups.find((entry) => entry.id === id);
+    if (!group || !window.confirm('Gruppe ' + group.name + ' wirklich löschen?')) return;
+    $.ajax({
+      url: '/api/addressbook-groups/' + encodeURIComponent(id),
+      method: 'DELETE',
+    }).done(() => this.loadGroups())
+      .fail((xhr) => this.showError(xhr.responseText || 'Löschen fehlgeschlagen.'));
+  }
+
+  composeGroup(id) {
+    // Fetch the latest resolved recipients to avoid addressing deleted or renamed contacts.
+    $.getJSON('/api/addressbook-groups/' + encodeURIComponent(id))
+      .done((group) => {
+        if (this.activeSection !== 'groups' || !$('#addressbook').is(':visible')) return;
+        if (!group.callsigns.length) {
+          this.showError('Diese Gruppe enthält keine Empfänger.');
+          return;
+        }
+        this.compose(group.callsigns);
+      })
+      .fail((xhr) => this.showError(xhr.responseText || 'Empfänger konnten nicht geladen werden.'));
   }
 
   compose(callsigns) {

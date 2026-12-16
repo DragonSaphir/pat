@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish pat_1.1.0.2_linux_amd64.deb
+    name: Build and publish pat_1.1.0.3_linux_amd64.deb
     # Use an older glibc/toolchain baseline for broad amd64 compatibility.
     runs-on: ubuntu-22.04
     env:
@@ -52,19 +52,24 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Prepare Debian package version 1.1.0.2
+      - name: Prepare Debian package version 1.1.0.3
         run: |
           {
-            echo 'pat (1.1.0.2) stable; urgency=medium'
+            echo 'pat (1.1.0.3) stable; urgency=medium'
             echo
-            echo '  * Rebuild with the baseline x86-64 instruction set and older glibc.'
-            echo '  * Retain persistent address book and multi-recipient compose.'
+            echo '  * Add persistent recipient groups to the address book.'
+            echo '  * Retain baseline x86-64 CPU compatibility.'
             echo
             echo " -- DragonSaphir <38431006+DragonSaphir@users.noreply.github.com>  $(date -R)"
             echo
             cat debian/changelog
           } > debian/changelog.new
           mv debian/changelog.new debian/changelog
+
+      - name: Go static checks
+        run: |
+          go vet ./...
+          go tool govulncheck ./...
 
       - name: Build static libax25
         run: ./make.bash libax25
@@ -82,19 +87,19 @@ jobs:
       - name: Rename and inspect Debian package
         run: |
           set -euo pipefail
-          test -f ../pat_1.1.0.2_amd64.deb
-          mv ../pat_1.1.0.2_amd64.deb pat_1.1.0.2_linux_amd64.deb
-          dpkg-deb --field pat_1.1.0.2_linux_amd64.deb Package Version Architecture
-          test "$(dpkg-deb --field pat_1.1.0.2_linux_amd64.deb Version)" = '1.1.0.2'
-          test "$(dpkg-deb --field pat_1.1.0.2_linux_amd64.deb Architecture)" = 'amd64'
-          test "$(dpkg-deb --contents pat_1.1.0.2_linux_amd64.deb | grep -c '/usr/bin/pat$')" -gt 0
+          test -f ../pat_1.1.0.3_amd64.deb
+          mv ../pat_1.1.0.3_amd64.deb pat_1.1.0.3_linux_amd64.deb
+          dpkg-deb --field pat_1.1.0.3_linux_amd64.deb Package Version Architecture
+          test "$(dpkg-deb --field pat_1.1.0.3_linux_amd64.deb Version)" = '1.1.0.3'
+          test "$(dpkg-deb --field pat_1.1.0.3_linux_amd64.deb Architecture)" = 'amd64'
+          test "$(dpkg-deb --contents pat_1.1.0.3_linux_amd64.deb | grep -c '/usr/bin/pat$')" -gt 0
 
       - name: Verify baseline CPU compatibility
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          dpkg-deb -x pat_1.1.0.2_linux_amd64.deb "$tmp"
+          dpkg-deb -x pat_1.1.0.3_linux_amd64.deb "$tmp"
           binary="$tmp/usr/bin/pat"
           go version -m "$binary" | tee "$tmp/buildinfo"
           grep -q 'GOAMD64=v1' "$tmp/buildinfo"
@@ -111,27 +116,58 @@ jobs:
           "$binary" version
           qemu-x86_64 -cpu qemu64 "$binary" version
 
+      - name: Verify recipient groups in the web interface
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          cleanup() {
+            if [ -n "${pid:-}" ]; then
+              kill "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+            fi
+            rm -rf "$tmp"
+          }
+          trap cleanup EXIT
+          export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable)"
+          npm install --prefix "$tmp/browser" --no-save --no-package-lock playwright-core@1.51.1
+          dpkg-deb -x pat_1.1.0.3_linux_amd64.deb "$tmp/pkg"
+          export HOME="$tmp/home"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_STATE_HOME="$HOME/.local/state"
+          mkdir -p "$XDG_CONFIG_HOME/pat"
+          printf '%s\n' '{"mycall":"N0CALL","version_reporting_disabled":true,"listen":[]}' > "$XDG_CONFIG_HOME/pat/config.json"
+          "$tmp/pkg/usr/bin/pat" http --addr 127.0.0.1:18080 > "$tmp/pat.log" 2>&1 &
+          pid=$!
+          if ! curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18080/api/addressbook; then
+            cat "$tmp/pat.log"
+            exit 1
+          fi
+          NODE_PATH="$tmp/browser/node_modules" node web/tests/addressbook-groups.cjs http://127.0.0.1:18080
+
       - name: Create GitHub Release with Debian asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.md <<'NOTES'
-          Pat 1.1.0.2 for Linux amd64 (DragonSaphir fork).
+          Pat 1.1.0.3 for Linux amd64 (DragonSaphir fork).
 
           Changes:
-          - Rebuilt for the baseline AMD64 (x86-64-v1) instruction set.
-          - Built on Ubuntu 22.04 with older glibc for wider compatibility.
-          - Tested startup using QEMU's qemu64 CPU model.
-          - Retains all address book features from 1.1.0.1.
+          - New Gruppen tab in the address book.
+          - Add, rename and delete recipient groups; select existing contacts as members.
+          - Open Compose with all current callsigns of a group.
+          - Updated callsigns remain linked; deleted contacts are excluded.
+          - Preserves x86-64-v1 CPU compatibility, verified with QEMU.
+          - Browser smoke test verifies group editing, persistence and Compose recipients.
 
           The package was built from the merged master branch with freshly
           generated web assets and passes the project's build/test stage.
           NOTES
-          if gh release view v1.1.0.2 >/dev/null 2>&1; then
-            gh release upload v1.1.0.2 pat_1.1.0.2_linux_amd64.deb --clobber
+          if gh release view v1.1.0.3 >/dev/null 2>&1; then
+            gh release upload v1.1.0.3 pat_1.1.0.3_linux_amd64.deb --clobber
           else
-            gh release create v1.1.0.2 pat_1.1.0.2_linux_amd64.deb \
+            gh release create v1.1.0.3 pat_1.1.0.3_linux_amd64.deb \
               --target "$GITHUB_SHA" \
-              --title 'Pat 1.1.0.2 – AMD64 CPU compatibility' \
+              --title 'Pat 1.1.0.3 – Empfängergruppen' \
               --notes-file release-notes.md
           fi

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,27 +13,32 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/la5nta/pat/internal/directories"
 	"github.com/gorilla/mux"
+	"github.com/la5nta/pat/internal/directories"
 )
 
 // AddressBookContact is a saved Winlink recipient.
 type AddressBookContact struct {
 	Callsign string `json:"callsign"`
 	Name     string `json:"name"`
+	ID       string `json:"id"`
 }
 
 var (
-	addressBookMu sync.Mutex
+	addressBookMu   sync.Mutex
 	callsignPattern = regexp.MustCompile(`^[A-Z0-9]{1,10}(?:-[0-9]{1,2})?$`)
 )
 
-func addressBookPath() string {
-	return filepath.Join(directories.DataDir(), "addressbook.json")
+type addressBookStore struct {
+	dir string
 }
 
-func loadAddressBook() ([]AddressBookContact, error) {
-	data, err := os.ReadFile(addressBookPath())
+func (s addressBookStore) contactsPath() string {
+	return filepath.Join(s.dir, "addressbook.json")
+}
+
+func (s addressBookStore) loadContacts() ([]AddressBookContact, error) {
+	data, err := os.ReadFile(s.contactsPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return []AddressBookContact{}, nil
 	}
@@ -46,19 +52,25 @@ func loadAddressBook() ([]AddressBookContact, error) {
 	if contacts == nil {
 		contacts = []AddressBookContact{}
 	}
+	// Old address books contain only callsign and name. Derive a stable
+	// legacy ID until the next contact write persists it.
+	for i := range contacts {
+		if contacts[i].ID == "" {
+			contacts[i].ID = "legacy:" + contacts[i].Callsign
+		}
+	}
 	sort.Slice(contacts, func(i, j int) bool {
 		return contacts[i].Callsign < contacts[j].Callsign
 	})
 	return contacts, nil
 }
 
-func saveAddressBook(contacts []AddressBookContact) error {
-	data, err := json.MarshalIndent(contacts, "", "  ")
+func saveAddressBookJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
-	path := addressBookPath()
 	temp, err := os.CreateTemp(filepath.Dir(path), ".addressbook-*.tmp")
 	if err != nil {
 		return err
@@ -84,10 +96,18 @@ func normalizeContact(contact AddressBookContact) (AddressBookContact, bool) {
 }
 
 func (h Handler) addressBookHandler(w http.ResponseWriter, r *http.Request) {
+	addressBookStore{dir: directories.DataDir()}.contactsHandler(w, r)
+}
+
+func (h Handler) addressBookContactHandler(w http.ResponseWriter, r *http.Request) {
+	addressBookStore{dir: directories.DataDir()}.contactHandler(w, r)
+}
+
+func (s addressBookStore) contactsHandler(w http.ResponseWriter, r *http.Request) {
 	addressBookMu.Lock()
 	defer addressBookMu.Unlock()
 
-	contacts, err := loadAddressBook()
+	contacts, err := s.loadContacts()
 	if err != nil {
 		http.Error(w, "Unable to read address book", http.StatusInternalServerError)
 		return
@@ -114,8 +134,10 @@ func (h Handler) addressBookHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Do not accept client-supplied identity for a new contact.
+	normalized.ID = rand.Text()
 	contacts = append(contacts, normalized)
-	if err := saveAddressBook(contacts); err != nil {
+	if err := saveAddressBookJSON(s.contactsPath(), contacts); err != nil {
 		http.Error(w, "Unable to save address book", http.StatusInternalServerError)
 		return
 	}
@@ -123,11 +145,11 @@ func (h Handler) addressBookHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(normalized)
 }
 
-func (h Handler) addressBookContactHandler(w http.ResponseWriter, r *http.Request) {
+func (s addressBookStore) contactHandler(w http.ResponseWriter, r *http.Request) {
 	addressBookMu.Lock()
 	defer addressBookMu.Unlock()
 
-	contacts, err := loadAddressBook()
+	contacts, err := s.loadContacts()
 	if err != nil {
 		http.Error(w, "Unable to read address book", http.StatusInternalServerError)
 		return
@@ -166,9 +188,11 @@ func (h Handler) addressBookContactHandler(w http.ResponseWriter, r *http.Reques
 				return
 			}
 		}
+		// Preserve membership even when the callsign is edited.
+		normalized.ID = contacts[index].ID
 		contacts[index] = normalized
 	}
-	if err := saveAddressBook(contacts); err != nil {
+	if err := saveAddressBookJSON(s.contactsPath(), contacts); err != nil {
 		http.Error(w, "Unable to save address book", http.StatusInternalServerError)
 		return
 	}

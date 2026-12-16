@@ -107,6 +107,8 @@ func NewHandler(app *app.App) *Handler {
 
 	r.HandleFunc("/api/addressbook", h.addressBookHandler).Methods("GET", "POST")
 	r.HandleFunc("/api/addressbook/{callsign}", h.addressBookContactHandler).Methods("PUT", "DELETE")
+	r.HandleFunc("/api/addressbook-groups", h.addressBookGroupsHandler).Methods("GET", "POST")
+	r.HandleFunc("/api/addressbook-groups/{id}", h.addressBookGroupsHandler).Methods("GET", "PUT", "DELETE")
 
 	r.HandleFunc("/api/posreport", h.postPositionHandler).Methods("POST")
 	r.HandleFunc("/api/status", h.statusHandler).Methods("GET")

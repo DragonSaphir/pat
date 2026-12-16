@@ -510,21 +510,37 @@
     <!-- Address book -->
     <section id="addressbook" class="panel panel-default" style="display: none">
       <div class="panel-heading clearfix">
-        <h3 class="panel-title pull-left" style="padding-top: 8px">Adressbuch</h3>
+        <div class="btn-group pull-left" role="group" aria-label="Adressbuch-Bereich">
+          <button type="button" class="btn btn-default active" id="addressbook_contacts_tab" aria-pressed="true">Adressbuch</button>
+          <button type="button" class="btn btn-default" id="addressbook_groups_tab" aria-pressed="false">Gruppen</button>
+        </div>
         <button type="button" class="btn btn-primary pull-right" id="addressbook_add" title="Kontakt hinzufügen" aria-label="Kontakt hinzufügen">
+          <span class="glyphicon glyphicon-plus"></span>
+        </button>
+        <button type="button" class="btn btn-primary pull-right" id="addressbook_group_add" title="Gruppe hinzufügen" aria-label="Gruppe hinzufügen" style="display: none">
           <span class="glyphicon glyphicon-plus"></span>
         </button>
       </div>
       <div class="panel-body">
         <div id="addressbook_error" class="alert alert-danger" role="alert" style="display: none"></div>
-        <button type="button" class="btn btn-default" id="addressbook_compose_selected" style="display: none; margin-bottom: 12px" title="E-Mail an markierte Kontakte">
-          <span class="glyphicon glyphicon-envelope"></span> E-Mail an Auswahl
-        </button>
-        <div class="table-responsive">
-          <table class="table table-striped table-hover" id="addressbook_table">
-            <thead><tr><th><input type="checkbox" id="addressbook_select_all" aria-label="Alle Kontakte markieren"></th><th>Rufzeichen</th><th>Echtname</th><th>Aktionen</th></tr></thead>
-            <tbody></tbody>
-          </table>
+        <div id="addressbook_contacts">
+          <button type="button" class="btn btn-default" id="addressbook_compose_selected" style="display: none; margin-bottom: 12px" title="E-Mail an markierte Kontakte">
+            <span class="glyphicon glyphicon-envelope"></span> E-Mail an Auswahl
+          </button>
+          <div class="table-responsive">
+            <table class="table table-striped table-hover" id="addressbook_table">
+              <thead><tr><th><input type="checkbox" id="addressbook_select_all" aria-label="Alle Kontakte markieren"></th><th>Rufzeichen</th><th>Echtname</th><th>Aktionen</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="addressbook_groups" style="display: none">
+          <div class="table-responsive">
+            <table class="table table-striped table-hover" id="addressbook_group_table">
+              <thead><tr><th>Gruppenname</th><th>Empfänger</th><th>Aktionen</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -547,6 +563,32 @@
           <div class="modal-footer">
             <button type="button" class="btn btn-default" data-dismiss="modal">Abbrechen</button>
             <button type="submit" class="btn btn-primary" id="addressbook_save">Speichern</button>
+          </div>
+        </form>
+      </div></div>
+    </div>
+
+    <div class="modal fade" id="addressbook_group_modal" tabindex="-1" role="dialog" aria-labelledby="addressbook_group_modal_title">
+      <div class="modal-dialog"><div class="modal-content">
+        <form id="addressbook_group_form">
+          <div class="modal-header">
+            <button type="button" class="close" data-dismiss="modal" aria-label="Schließen"><span aria-hidden="true">&times;</span></button>
+            <h4 class="modal-title" id="addressbook_group_modal_title">Gruppe hinzufügen</h4>
+          </div>
+          <div class="modal-body">
+            <div class="form-group">
+              <label for="addressbook_group_name">Gruppenname</label>
+              <input type="text" class="form-control" id="addressbook_group_name" maxlength="200" required>
+            </div>
+            <fieldset>
+              <legend>Empfänger aus dem Adressbuch</legend>
+              <div id="addressbook_group_members" class="addressbook-group-members"></div>
+            </fieldset>
+            <div class="alert alert-danger" id="addressbook_group_form_error" role="alert" style="display: none"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-default" data-dismiss="modal">Abbrechen</button>
+            <button type="submit" class="btn btn-primary" id="addressbook_group_save">Speichern</button>
           </div>
         </form>
       </div></div>
