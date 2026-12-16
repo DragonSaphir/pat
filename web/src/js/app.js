@@ -12,6 +12,7 @@ import { ConnectModal } from './modules/connect-modal/index.js';
 import { PromptModal } from './modules/prompt/index.js';
 import { PasswordRecovery } from './modules/password-recovery/main.js';
 import { Mailbox } from './modules/mailbox/index.js';
+import { AddressBook } from './modules/addressbook/index.js';
 import { Composer } from './modules/composer/index.js';
 import { FormCatalog } from './modules/form-catalog/index.js';
 import { Viewer } from './modules/viewer/index.js';
@@ -32,6 +33,7 @@ let notificationService;
 let passwordRecovery;
 let geolocation;
 let mailbox;
+let addressBook;
 let composer;
 let formCatalog;
 let viewer;
@@ -61,6 +63,8 @@ $(function() {
   viewer.init();
   mailbox = new Mailbox((currentFolder, mid) => viewer.displayMessage(currentFolder, mid));
   mailbox.init();
+  addressBook = new AddressBook(composer);
+  addressBook.init();
   formCatalog = new FormCatalog(composer);
   formCatalog.init();
   progressBar = new ProgressBar();
@@ -71,7 +75,15 @@ $(function() {
   // Setup folder navigation
   $('a[data-folder]').on('click', (e) => {
     const folder = $(e.currentTarget).data('folder');
+    addressBook.hide();
     mailbox.displayFolder(folder);
+  });
+
+  $('#addressbook_nav').on('click', (e) => {
+    e.preventDefault();
+    addressBook.show();
+    $('.navbar li.active').removeClass('active');
+    $('#addressbook_nav').closest('li').addClass('active');
   });
 
   // Highlight active tab (mailbox folder)
