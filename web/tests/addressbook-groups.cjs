@@ -47,7 +47,7 @@ async function main() {
     await page.locator('#composer').waitFor({ state: 'visible' });
     const recipients = await page.locator('#msg_to').inputValue();
     assert.deepEqual(recipients.split(/[,;\s]+/).filter(Boolean), ['OE3ABC', 'OE3DEF']);
-    await page.locator('#composer .modal-header .close').click();
+    await page.locator('#composer .modal-header button.close').click();
     await page.locator('#composer').waitFor({ state: 'hidden' });
 
     // A group delete leaves its contacts untouched.

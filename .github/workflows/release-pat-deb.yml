@@ -5,6 +5,7 @@ on:
     branches: [master]
     paths:
       - '.github/workflows/release-pat-deb.yml'
+      - 'web/tests/addressbook-groups.cjs'
   workflow_dispatch:
 
 permissions:
