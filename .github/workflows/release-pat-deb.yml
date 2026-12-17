@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish pat_1.1.0.3_linux_amd64.deb
+    name: Build and publish pat_1.1.0.4_linux_amd64.deb
     # Use an older glibc/toolchain baseline for broad amd64 compatibility.
     runs-on: ubuntu-22.04
     env:
@@ -53,12 +53,12 @@ jobs:
           go-version: '1.26.12'
           cache: true
 
-      - name: Prepare Debian package version 1.1.0.3
+      - name: Prepare Debian package version 1.1.0.4
         run: |
           {
-            echo 'pat (1.1.0.3) stable; urgency=medium'
+            echo 'pat (1.1.0.4) stable; urgency=medium'
             echo
-            echo '  * Add persistent recipient groups to the address book.'
+            echo '  * Add live address book and recipient group filters and pagination.'
             echo '  * Retain baseline x86-64 CPU compatibility.'
             echo
             echo " -- DragonSaphir <38431006+DragonSaphir@users.noreply.github.com>  $(date -R)"
@@ -88,19 +88,19 @@ jobs:
       - name: Rename and inspect Debian package
         run: |
           set -euo pipefail
-          test -f ../pat_1.1.0.3_amd64.deb
-          mv ../pat_1.1.0.3_amd64.deb pat_1.1.0.3_linux_amd64.deb
-          dpkg-deb --field pat_1.1.0.3_linux_amd64.deb Package Version Architecture
-          test "$(dpkg-deb --field pat_1.1.0.3_linux_amd64.deb Version)" = '1.1.0.3'
-          test "$(dpkg-deb --field pat_1.1.0.3_linux_amd64.deb Architecture)" = 'amd64'
-          test "$(dpkg-deb --contents pat_1.1.0.3_linux_amd64.deb | grep -c '/usr/bin/pat$')" -gt 0
+          test -f ../pat_1.1.0.4_amd64.deb
+          mv ../pat_1.1.0.4_amd64.deb pat_1.1.0.4_linux_amd64.deb
+          dpkg-deb --field pat_1.1.0.4_linux_amd64.deb Package Version Architecture
+          test "$(dpkg-deb --field pat_1.1.0.4_linux_amd64.deb Version)" = '1.1.0.4'
+          test "$(dpkg-deb --field pat_1.1.0.4_linux_amd64.deb Architecture)" = 'amd64'
+          test "$(dpkg-deb --contents pat_1.1.0.4_linux_amd64.deb | grep -c '/usr/bin/pat$')" -gt 0
 
       - name: Verify baseline CPU compatibility
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          dpkg-deb -x pat_1.1.0.3_linux_amd64.deb "$tmp"
+          dpkg-deb -x pat_1.1.0.4_linux_amd64.deb "$tmp"
           binary="$tmp/usr/bin/pat"
           go version -m "$binary" | tee "$tmp/buildinfo"
           grep -q 'GOAMD64=v1' "$tmp/buildinfo"
@@ -117,7 +117,7 @@ jobs:
           "$binary" version
           qemu-x86_64 -cpu qemu64 "$binary" version
 
-      - name: Verify recipient groups in the web interface
+      - name: Verify address book search, pagination and groups
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
@@ -131,7 +131,7 @@ jobs:
           trap cleanup EXIT
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable)"
           npm install --prefix "$tmp/browser" --no-save --no-package-lock playwright-core@1.51.1
-          dpkg-deb -x pat_1.1.0.3_linux_amd64.deb "$tmp/pkg"
+          dpkg-deb -x pat_1.1.0.4_linux_amd64.deb "$tmp/pkg"
           export HOME="$tmp/home"
           export XDG_CONFIG_HOME="$HOME/.config"
           export XDG_DATA_HOME="$HOME/.local/share"
@@ -151,24 +151,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.md <<'NOTES'
-          Pat 1.1.0.3 for Linux amd64 (DragonSaphir fork).
+          Pat 1.1.0.4 for Linux amd64 (DragonSaphir fork).
 
           Changes:
-          - New Gruppen tab in the address book.
-          - Add, rename and delete recipient groups; select existing contacts as members.
-          - Open Compose with all current callsigns of a group.
-          - Updated callsigns remain linked; deleted contacts are excluded.
-          - Preserves x86-64-v1 CPU compatibility, verified with QEMU.
-          - Browser smoke test verifies group editing, persistence and Compose recipients.
+          - Live case-insensitive search: callsign and name for contacts, group name and recipient callsigns for groups.
+          - Pages of 10 (default), 50, 100 or all entries, with previous/next navigation.
+          - Search and page size are independent for each tab; checkbox selections persist across pages.
+          - Rename Echtname to Name throughout the contact interface.
+          - Preserves recipient groups, existing contacts and x86-64-v1 CPU compatibility.
+          - Browser tests exercise filters, all page sizes, cross-page selection and Compose.
 
           The package was built from the merged master branch with freshly
           generated web assets and passes the project's build/test stage.
           NOTES
-          if gh release view v1.1.0.3 >/dev/null 2>&1; then
-            gh release upload v1.1.0.3 pat_1.1.0.3_linux_amd64.deb --clobber
+          if gh release view v1.1.0.4 >/dev/null 2>&1; then
+            gh release upload v1.1.0.4 pat_1.1.0.4_linux_amd64.deb --clobber
           else
-            gh release create v1.1.0.3 pat_1.1.0.3_linux_amd64.deb \
+            gh release create v1.1.0.4 pat_1.1.0.4_linux_amd64.deb \
               --target "$GITHUB_SHA" \
-              --title 'Pat 1.1.0.3 – Empfängergruppen' \
+              --title 'Pat 1.1.0.4 – Suche und Seitennavigation' \
               --notes-file release-notes.md
           fi

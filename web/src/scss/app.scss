@@ -594,7 +594,34 @@ input[type='radio'] {
 
 /* Address book */
 #addressbook {
-  .panel-heading { min-height: 54px; }
+  .addressbook-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 54px;
+  }
+  .addressbook-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+  #addressbook_page_size { width: auto; }
+  .addressbook-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .addressbook-page-buttons {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
   .table-responsive { margin-bottom: 0; }
   .addressbook-actions {
     white-space: nowrap;
@@ -602,6 +629,7 @@ input[type='radio'] {
   }
   #addressbook_table th:first-child, #addressbook_table td:first-child { width: 35px; text-align: center; }
   th:last-child { width: 145px; }
+  #addressbook_table .addressbook-empty td { text-align: left; width: auto; }
 }
 
 #addressbook_group_table td:nth-child(2) {

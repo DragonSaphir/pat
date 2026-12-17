@@ -1,4 +1,5 @@
 import $ from 'jquery';
+import { filterEntries, paginate } from './list.js';
 
 export class AddressBook {
   constructor(composer) {
@@ -10,11 +11,30 @@ export class AddressBook {
     this.groups = [];
     this.editingGroup = null;
     this.groupEditorRequest = 0;
+    this.listState = {
+      contacts: { query: '', size: '10', page: 0 },
+      groups: { query: '', size: '10', page: 0 },
+    };
+    this.listRequests = { contacts: 0, groups: 0 };
   }
 
   init() {
     $('#addressbook_contacts_tab').on('click', () => this.switchSection('contacts'));
     $('#addressbook_groups_tab').on('click', () => this.switchSection('groups'));
+    $('#addressbook_search').on('input', (event) => {
+      const state = this.listState[this.activeSection];
+      state.query = event.currentTarget.value;
+      state.page = 0;
+      this.renderActiveSection();
+    });
+    $('#addressbook_page_size').on('change', (event) => {
+      const state = this.listState[this.activeSection];
+      state.size = event.currentTarget.value;
+      state.page = 0;
+      this.renderActiveSection();
+    });
+    $('#addressbook_prev').on('click', () => this.changePage(-1));
+    $('#addressbook_next').on('click', () => this.changePage(1));
     $('#addressbook_group_add').on('click', () => this.openGroupEditor());
     $('#addressbook_group_form').on('submit', (event) => {
       event.preventDefault();
@@ -37,9 +57,19 @@ export class AddressBook {
       this.save();
     });
     $('#addressbook_select_all').on('change', (event) => {
-      this.selected = event.currentTarget.checked
-        ? new Set(this.contacts.map((contact) => contact.callsign))
-        : new Set();
+      // Only select the contacts on the current (filtered) page.
+      // Keep explicitly selected contacts on other pages.
+      this.getPage('contacts').items.forEach((contact) => {
+        if (event.currentTarget.checked) {
+          this.selected.add(contact.callsign);
+        } else {
+          this.selected.delete(contact.callsign);
+        }
+      });
+      this.render();
+    });
+    $('#addressbook_clear_selection').on('click', () => {
+      this.selected.clear();
       this.render();
     });
     $('#addressbook_compose_selected').on('click', () => {
@@ -88,6 +118,13 @@ export class AddressBook {
     $('#addressbook_contacts, #addressbook_add').toggle(!groups);
     $('#addressbook_groups, #addressbook_group_add').toggle(groups);
     $('#addressbook_error').hide();
+    const state = this.listState[section];
+    $('#addressbook_search')
+      .val(state.query)
+      .attr('placeholder', groups ? 'Gruppenname oder Empfänger suchen...' : 'Rufzeichen oder Name suchen...')
+      .attr('aria-label', groups ? 'Gruppen durchsuchen' : 'Adressbuch durchsuchen');
+    $('#addressbook_page_size').val(state.size);
+    this.renderActiveSection();
     if (groups) {
       this.loadGroups();
     } else {
@@ -95,24 +132,69 @@ export class AddressBook {
     }
   }
 
+  getPage(section) {
+    const state = this.listState[section];
+    const entries = section === 'contacts'
+      ? filterEntries(this.contacts, state.query, (contact) => [contact.callsign, contact.name])
+      : filterEntries(this.groups, state.query, (group) => [group.name, ...group.callsigns]);
+    const result = paginate(entries, state.page, state.size);
+    state.page = result.page;
+    return result;
+  }
+
+  renderActiveSection() {
+    if (this.activeSection === 'groups') {
+      this.renderGroups();
+    } else {
+      this.render();
+    }
+  }
+
+  changePage(change) {
+    this.listState[this.activeSection].page += change;
+    this.renderActiveSection();
+  }
+
+  updatePagination(section, result) {
+    if (this.activeSection !== section) return;
+    $('#addressbook_page_info').text(
+      result.total ? result.first + '–' + result.last + ' von ' + result.total + ' Einträgen' : '0 Einträge'
+    );
+    $('#addressbook_prev').toggle(result.page > 0);
+    $('#addressbook_next').toggle(result.page + 1 < result.pages);
+  }
+
   showError(message) {
     $('#addressbook_error').text(message).show();
   }
 
   load() {
+    const request = ++this.listRequests.contacts;
     $.getJSON('/api/addressbook')
       .done((contacts) => {
-        $('#addressbook_error').hide();
+        if (this.listRequests.contacts !== request) return;
         this.contacts = contacts;
-        this.selected = new Set([...this.selected].filter((call) => contacts.some((c) => c.callsign === call)));
+        const known = new Set(contacts.map((contact) => contact.callsign));
+        this.selected = new Set([...this.selected].filter((call) => known.has(call)));
+        if (this.activeSection !== 'contacts') return;
+        $('#addressbook_error').hide();
         this.render();
       })
-      .fail((xhr) => this.showError(xhr.responseText || 'Adressbuch konnte nicht geladen werden.'));
+      .fail((xhr) => {
+        if (this.listRequests.contacts === request && this.activeSection === 'contacts') {
+          this.showError(xhr.responseText || 'Adressbuch konnte nicht geladen werden.');
+        }
+      });
   }
 
   render() {
     const tbody = $('#addressbook_table tbody').empty();
-    this.contacts.forEach((contact) => {
+    const result = this.getPage('contacts');
+    if (!result.items.length) {
+      const message = this.contacts.length ? 'Keine passenden Kontakte gefunden.' : 'Noch keine Kontakte vorhanden.';
+      tbody.append($('<tr class="addressbook-empty">').append($('<td colspan="4" class="text-muted">').text(message)));
+    }
+    result.items.forEach((contact) => {
       const row = $('<tr>').data('callsign', contact.callsign);
       const selection = $('<input type="checkbox" class="addressbook-select">')
         .prop('checked', this.selected.has(contact.callsign))
@@ -135,15 +217,18 @@ export class AddressBook {
       });
       tbody.append(row.append(actions));
     });
-    this.updateSelection();
+    this.updateSelection(result.items);
+    this.updatePagination('contacts', result);
   }
 
-  updateSelection() {
-    const checked = this.contacts.filter((contact) => this.selected.has(contact.callsign)).length;
-    $('#addressbook_compose_selected').toggle(checked > 0);
+  updateSelection(visible = this.getPage('contacts').items) {
+    const checked = visible.filter((contact) => this.selected.has(contact.callsign)).length;
+    $('#addressbook_selection_label').text('E-Mail an Auswahl (' + this.selected.size + ')');
+    $('#addressbook_compose_selected, #addressbook_clear_selection').toggle(this.selected.size > 0);
     $('#addressbook_select_all')
-      .prop('checked', this.contacts.length > 0 && checked === this.contacts.length)
-      .prop('indeterminate', checked > 0 && checked < this.contacts.length);
+      .prop('disabled', !visible.length)
+      .prop('checked', visible.length > 0 && checked === visible.length)
+      .prop('indeterminate', checked > 0 && checked < visible.length);
   }
 
   openEditor(callsign = null) {
@@ -161,7 +246,7 @@ export class AddressBook {
     const callsign = $('#addressbook_callsign').val().trim().toUpperCase();
     const name = $('#addressbook_name').val().trim();
     if (!/^[A-Z0-9]{1,10}(?:-[0-9]{1,2})?$/.test(callsign) || !name) {
-      $('#addressbook_form_error').text('Bitte gültiges Rufzeichen und Echtname eintragen.').show();
+      $('#addressbook_form_error').text('Bitte ein gültiges Rufzeichen und einen Namen eintragen.').show();
       return;
     }
     const editing = this.editing;
@@ -193,16 +278,17 @@ export class AddressBook {
   }
 
   loadGroups() {
-    $('#addressbook_group_table tbody').empty();
+    const request = ++this.listRequests.groups;
     $.getJSON('/api/addressbook-groups')
       .done((groups) => {
+        if (this.listRequests.groups !== request) return;
         this.groups = groups;
         if (this.activeSection !== 'groups') return;
         $('#addressbook_error').hide();
         this.renderGroups();
       })
       .fail((xhr) => {
-        if (this.activeSection === 'groups') {
+        if (this.listRequests.groups === request && this.activeSection === 'groups') {
           this.showError(xhr.responseText || 'Gruppen konnten nicht geladen werden.');
         }
       });
@@ -210,10 +296,12 @@ export class AddressBook {
 
   renderGroups() {
     const tbody = $('#addressbook_group_table tbody').empty();
-    if (!this.groups.length) {
-      tbody.append($('<tr>').append($('<td colspan="3" class="text-muted">').text('Noch keine Gruppen vorhanden.')));
+    const result = this.getPage('groups');
+    if (!result.items.length) {
+      const message = this.groups.length ? 'Keine passenden Gruppen gefunden.' : 'Noch keine Gruppen vorhanden.';
+      tbody.append($('<tr class="addressbook-empty">').append($('<td colspan="3" class="text-muted">').text(message)));
     }
-    this.groups.forEach((group) => {
+    result.items.forEach((group) => {
       const row = $('<tr>').data('groupId', group.id);
       row.append($('<td>').text(group.name));
       row.append($('<td>').text(group.callsigns.join(', ') || 'Keine Empfänger'));
@@ -232,6 +320,7 @@ export class AddressBook {
       });
       tbody.append(row.append(actions));
     });
+    this.updatePagination('groups', result);
   }
 
   openGroupEditor(id = null) {
