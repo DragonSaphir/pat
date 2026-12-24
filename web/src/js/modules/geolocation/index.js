@@ -5,6 +5,18 @@ export class Geolocation {
     this.statusPopover = statusPopover;
     this.$container = $('#posModal');
     this.posId = 0;
+    this.nativeActive = false;
+    this.nativeListener = (event) => {
+      if (!this.nativeActive) return;
+      const detail = event.detail;
+      if (detail.fix) {
+        this.updatePositionGeolocation({timestamp: detail.fix.timestamp, coords: detail.fix});
+        this.$container.find('#pos_btn').prop('disabled', false);
+      } else {
+        this.$container.find('#pos_status').text(detail.message);
+        this.$container.find('#pos_btn').prop('disabled', true);
+      }
+    };
   }
 
   init() {
@@ -82,6 +94,15 @@ export class Geolocation {
   }
 
   onModalShown() {
+    if (window.PatAndroidLocation) {
+      this.nativeActive = true;
+      this.$container.find('#pos_lat, #pos_long, #pos_ts').val('');
+      this.$container.find('#pos_btn').prop('disabled', true);
+      this.$container.find('#pos_status').text('Waiting for smartphone GPS fix...');
+      window.addEventListener('pat-android-location', this.nativeListener);
+      window.PatAndroidLocation.start();
+      return;
+    }
     $.ajax({
       url: '/api/current_gps_position',
       dataType: 'json',
@@ -111,6 +132,13 @@ export class Geolocation {
   }
 
   onModalHidden() {
+    if (this.nativeActive) {
+      this.nativeActive = false;
+      window.removeEventListener('pat-android-location', this.nativeListener);
+      window.PatAndroidLocation.stop();
+      this.$container.find('#pos_btn').prop('disabled', false);
+      return;
+    }
     if (navigator.geolocation && this.posId !== 0) {
       navigator.geolocation.clearWatch(this.posId);
       this.posId = 0;

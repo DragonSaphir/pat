@@ -4,6 +4,11 @@ import android.app.Activity;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Looper;
+import org.json.JSONObject;
 import android.webkit.*;
 import android.widget.*;
 import android.view.ViewGroup;
@@ -24,13 +29,20 @@ public class MainActivity extends Activity {
     private String origin;
     private boolean closed;
     private ValueCallback<Uri[]> chooser;
-    private GeolocationPermissions.Callback locationCallback;
-    private String locationOrigin;
+    private LocationManager locationManager;
+    private boolean locationWanted, foreground, permissionPending;
+    private final LocationListener gpsListener = new LocationListener() {
+        @Override public void onLocationChanged(Location fix) {
+            if (locationWanted && foreground && !closed) emitLocation("fix", fix);
+        }
+        @Override public void onProviderDisabled(String provider) { if (locationWanted) emitLocation("GPS is disabled. Enable location in Android settings.", null); }
+        @Override public void onProviderEnabled(String provider) { if (locationWanted) startLocation(); }
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+    };
     private static final int LOCATION_REQUEST = 11;
 
     private boolean hasLocationPermission() {
-        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
     @Override public void onCreate(Bundle state) {
@@ -57,20 +69,6 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
-            @Override public void onGeolocationPermissionsShowPrompt(String requestedOrigin, GeolocationPermissions.Callback callback) {
-                if (closed || origin == null || !origin.equals(requestedOrigin)) {
-                    callback.invoke(requestedOrigin, false, false);
-                    return;
-                }
-                if (hasLocationPermission()) {
-                    callback.invoke(requestedOrigin, true, false);
-                    return;
-                }
-                if (locationCallback != null) locationCallback.invoke(locationOrigin, false, false);
-                locationCallback = callback;
-                locationOrigin = requestedOrigin;
-                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_REQUEST);
-            }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (chooser != null) chooser.onReceiveValue(null);
                 chooser = callback;
@@ -78,7 +76,13 @@ public class MainActivity extends Activity {
                 catch (Exception e) { chooser = null; callback.onReceiveValue(null); return true; }
             }
         });
+        locationManager = (LocationManager)getSystemService(LOCATION_SERVICE);
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void start() { runOnUiThread(() -> { if (closed) return; locationWanted = true; startLocation(); }); }
+            @JavascriptInterface public void stop() { runOnUiThread(() -> { locationWanted = false; stopLocation(); }); }
+        }, "PatAndroidLocation");
         worker.execute(this::startBackend);
+        if (!hasLocationPermission() && !getPreferences(MODE_PRIVATE).getBoolean("locationAsked", false)) askLocation();
     }
 
     private void startBackend() {
@@ -119,14 +123,55 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void askLocation() {
+        if (permissionPending) return;
+        permissionPending = true;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("locationAsked", true).apply();
+        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_REQUEST);
+    }
+
+    private void emitLocation(String message, Location fix) {
+        if (closed || web == null || !locationWanted) return;
+        String data = fix == null ? "null" : "{\"latitude\":"+fix.getLatitude()+",\"longitude\":"+fix.getLongitude()+",\"timestamp\":"+fix.getTime()+"}";
+        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('pat-android-location',{detail:{message:"+JSONObject.quote(message)+",fix:"+data+"}}));", null);
+    }
+
+    private void stopLocation() {
+        if (locationManager != null) locationManager.removeUpdates(gpsListener);
+    }
+
+    private void startLocation() {
+        if (!locationWanted || !foreground || closed) return;
+        stopLocation();
+        if (!hasLocationPermission()) { emitLocation("Precise location permission required.", null); askLocation(); return; }
+        try {
+            if (locationManager == null || !locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                emitLocation("GPS is disabled. Enable location in Android settings.", null);
+                return;
+            }
+            emitLocation("Waiting for smartphone GPS fix...", null);
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, gpsListener, Looper.getMainLooper());
+        } catch (RuntimeException e) { emitLocation("GPS unavailable: "+e.getMessage(), null); }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        if (locationWanted && !permissionPending && hasLocationPermission()) startLocation();
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        stopLocation();
+        super.onPause();
+    }
+
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == LOCATION_REQUEST && locationCallback != null) {
-            GeolocationPermissions.Callback callback = locationCallback;
-            String requestedOrigin = locationOrigin;
-            locationCallback = null;
-            locationOrigin = null;
-            callback.invoke(requestedOrigin, !closed && hasLocationPermission(), false);
+        if (requestCode == LOCATION_REQUEST) {
+            permissionPending = false;
+            if (hasLocationPermission()) startLocation();
+            else emitLocation("Precise location denied. Allow it in Android app settings.", null);
         }
     }
 
@@ -139,7 +184,8 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         closed=true;
-        if (locationCallback != null) { locationCallback.invoke(locationOrigin, false, false); locationCallback = null; locationOrigin = null; }
+        locationWanted = false;
+        stopLocation();
         if(chooser!=null) { chooser.onReceiveValue(null); chooser=null; }
         web.destroy();
         if(isFinishing()) worker.execute(() -> { synchronized(MainActivity.class) { if(backend!=null) { backend.destroy(); backend=null; } } });
