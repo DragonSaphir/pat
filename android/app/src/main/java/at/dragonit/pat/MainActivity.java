@@ -1,6 +1,8 @@
 package at.dragonit.pat;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.webkit.*;
 import android.widget.*;
@@ -22,6 +24,14 @@ public class MainActivity extends Activity {
     private String origin;
     private boolean closed;
     private ValueCallback<Uri[]> chooser;
+    private GeolocationPermissions.Callback locationCallback;
+    private String locationOrigin;
+    private static final int LOCATION_REQUEST = 11;
+
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -36,6 +46,7 @@ public class MainActivity extends Activity {
         layout.addView(web, new LinearLayout.LayoutParams(-1,0,1));
         setContentView(layout);
         web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setGeolocationEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(true);
@@ -46,6 +57,20 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onGeolocationPermissionsShowPrompt(String requestedOrigin, GeolocationPermissions.Callback callback) {
+                if (closed || origin == null || !origin.equals(requestedOrigin)) {
+                    callback.invoke(requestedOrigin, false, false);
+                    return;
+                }
+                if (hasLocationPermission()) {
+                    callback.invoke(requestedOrigin, true, false);
+                    return;
+                }
+                if (locationCallback != null) locationCallback.invoke(locationOrigin, false, false);
+                locationCallback = callback;
+                locationOrigin = requestedOrigin;
+                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_REQUEST);
+            }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (chooser != null) chooser.onReceiveValue(null);
                 chooser = callback;
@@ -94,6 +119,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == LOCATION_REQUEST && locationCallback != null) {
+            GeolocationPermissions.Callback callback = locationCallback;
+            String requestedOrigin = locationOrigin;
+            locationCallback = null;
+            locationOrigin = null;
+            callback.invoke(requestedOrigin, !closed && hasLocationPermission(), false);
+        }
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request,result,data);
         if(request==10 && chooser!=null) { chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data)); chooser=null; }
@@ -103,6 +139,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         closed=true;
+        if (locationCallback != null) { locationCallback.invoke(locationOrigin, false, false); locationCallback = null; locationOrigin = null; }
         if(chooser!=null) { chooser.onReceiveValue(null); chooser=null; }
         web.destroy();
         if(isFinishing()) worker.execute(() -> { synchronized(MainActivity.class) { if(backend!=null) { backend.destroy(); backend=null; } } });
