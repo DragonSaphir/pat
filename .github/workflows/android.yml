@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'android/**'
+      - 'web/**'
       - '.github/workflows/android.yml'
 permissions:
   contents: read
@@ -28,6 +29,19 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android SDK and NDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build current PAT web interface
+        working-directory: web
+        env:
+          NODE_OPTIONS: --openssl-legacy-provider
+        run: |
+          npm ci
+          npm run production
+          grep -q 'addressbook_nav' dist/index.html
       - name: Build PAT backend
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash android/build-backend.sh
       - name: Build APK
