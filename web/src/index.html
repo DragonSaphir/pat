@@ -66,6 +66,9 @@
                 </a>
               </li>
               <li>
+                <a href="#" id="updateInquiryCatalog">Update Inquiry Catalog</a>
+              </li>
+              <li>
                 <a href="/ui/config">Configure</a>
               </li>
               <li>
@@ -458,6 +461,9 @@
                   <a href="#" id="formsSelectBtn" class="btn btn-default" data-toggle="modal" data-target="#selectForm">
                     Template&hellip; <span class="glyphicon glyphicon-edit"> </span>
                   </a>
+                  <button type="button" class="btn btn-default" id="inquiriesBtn">
+                    Inquiries&hellip; <span class="glyphicon glyphicon-list-alt"></span>
+                  </button>
                 </div>
               </div>
               <div id="composer_attachments" class="row"></div>
@@ -502,6 +508,41 @@
             <div class="row">
               <div class="col" id="formFolderRoot"></div>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Winlink inquiry catalog -->
+    <div class="modal" id="inquiryModal" tabindex="-1" role="dialog" aria-labelledby="inquiryModalTitle" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header">
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            <h4 class="modal-title" id="inquiryModalTitle">Winlink Inquiries</h4>
+          </div>
+          <div class="modal-body">
+            <div id="inquiryCatalogStatus" class="help-block" role="status" aria-live="polite"></div>
+            <div id="inquiryCatalogError" class="alert alert-danger" role="alert" style="display: none"></div>
+            <div class="form-group">
+              <label for="inquirySearch">Search inquiries</label>
+              <input type="search" class="form-control" id="inquirySearch" placeholder="Inquiry ID or description" autocomplete="off">
+            </div>
+            <div class="form-group">
+              <label for="inquiryCategory">Category</label>
+              <select id="inquiryCategory" class="form-control"><option value="">All categories</option></select>
+            </div>
+            <div id="inquiryList" class="list-group" style="max-height: 45vh; overflow-y: auto; overflow-wrap: anywhere" aria-label="Inquiry catalog"></div>
+            <div id="inquirySelectionCount" class="help-block" aria-live="polite">0 selected</div>
+            <hr>
+            <button type="button" class="btn btn-default" id="requestInquiryList">Request catalog update</button>
+            <button type="button" class="btn btn-default" id="importInquiryList">Import catalog file</button>
+            <input id="inquiryCatalogFile" type="file" accept=".txt,.csv,.tsv,.cat,text/plain,text/csv" style="display: none">
+            <p class="help-block">Request the full catalog, post the message, then connect to Winlink to send it and retrieve the reply. Reopen this list to import the reply automatically.</p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-primary" id="useInquiries" disabled>Use selected inquiries</button>
           </div>
         </div>
       </div>

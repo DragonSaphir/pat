@@ -15,6 +15,7 @@ import { Mailbox } from './modules/mailbox/index.js';
 import { AddressBook } from './modules/addressbook/index.js';
 import { Composer } from './modules/composer/index.js';
 import { FormCatalog } from './modules/form-catalog/index.js';
+import { InquiryCatalog } from './modules/inquiry-catalog/index.js';
 import { Viewer } from './modules/viewer/index.js';
 import { ProgressBar } from './modules/progress-bar/index.js';
 import { StatusText } from './modules/status-text/index.js';
@@ -67,6 +68,7 @@ $(function() {
   addressBook.init();
   formCatalog = new FormCatalog(composer);
   formCatalog.init();
+  new InquiryCatalog(composer).init();
   progressBar = new ProgressBar();
   progressBar.init();
   statusText = new StatusText(() => connectModal.toggle());

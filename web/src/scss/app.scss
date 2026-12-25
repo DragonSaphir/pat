@@ -171,6 +171,25 @@ body > .container {
   background-color: #333;
 }
 
+#composer_actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#composer_actions > .input-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#composer_actions > .pull-right {
+  order: 2;
+  margin-left: auto;
+  float: none !important;
+}
+
 #composer_attachments {
   margin-top: 10px;
 }

@@ -126,6 +126,9 @@ func NewHandler(app *app.App) *Handler {
 	r.HandleFunc("/api/connect_aliases", h.connectAliasesHandler).Methods("GET") // DEPRECATED: Use /api/config/connect_aliases.
 	r.HandleFunc("/api/new-release-check", h.newReleaseCheckHandler).Methods("GET")
 
+	r.HandleFunc("/api/inquirycatalog", h.inquiryCatalogHandler).Methods("GET", "POST")
+	r.HandleFunc("/api/inquirycatalog/import", h.inquiryCatalogImportHandler).Methods("POST")
+
 	r.HandleFunc("/api/formcatalog", h.FormsManager().GetFormsCatalogHandler).Methods("GET")
 	r.HandleFunc("/api/form", h.FormsManager().PostFormDataHandler(h.Mailbox().MBoxPath)).Methods("POST")
 	r.HandleFunc("/api/form", h.FormsManager().GetFormDataHandler).Methods("GET")
