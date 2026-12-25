@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/release-pat-deb.yml'
       - 'web/tests/addressbook-groups.cjs'
+      - 'web/tests/inquiry-catalog.cjs'
   workflow_dispatch:
 
 permissions:
@@ -13,7 +14,7 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish pat_1.1.0.4_linux_amd64.deb
+    name: Build and publish pat_1.1.0.5_linux_amd64.deb
     # Use an older glibc/toolchain baseline for broad amd64 compatibility.
     runs-on: ubuntu-22.04
     env:
@@ -39,7 +40,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Rebuild embedded web assets (including address book)
+      - name: Rebuild embedded web assets (including inquiries)
         working-directory: web
         env:
           NODE_OPTIONS: --openssl-legacy-provider
@@ -53,12 +54,12 @@ jobs:
           go-version: '1.26.12'
           cache: true
 
-      - name: Prepare Debian package version 1.1.0.4
+      - name: Prepare Debian package version 1.1.0.5
         run: |
           {
-            echo 'pat (1.1.0.4) stable; urgency=medium'
+            echo 'pat (1.1.0.5) stable; urgency=medium'
             echo
-            echo '  * Add live address book and recipient group filters and pagination.'
+            echo '  * Add Winlink inquiry catalog, search and multi-selection in Compose.'
             echo '  * Retain baseline x86-64 CPU compatibility.'
             echo
             echo " -- DragonSaphir <38431006+DragonSaphir@users.noreply.github.com>  $(date -R)"
@@ -88,19 +89,19 @@ jobs:
       - name: Rename and inspect Debian package
         run: |
           set -euo pipefail
-          test -f ../pat_1.1.0.4_amd64.deb
-          mv ../pat_1.1.0.4_amd64.deb pat_1.1.0.4_linux_amd64.deb
-          dpkg-deb --field pat_1.1.0.4_linux_amd64.deb Package Version Architecture
-          test "$(dpkg-deb --field pat_1.1.0.4_linux_amd64.deb Version)" = '1.1.0.4'
-          test "$(dpkg-deb --field pat_1.1.0.4_linux_amd64.deb Architecture)" = 'amd64'
-          test "$(dpkg-deb --contents pat_1.1.0.4_linux_amd64.deb | grep -c '/usr/bin/pat$')" -gt 0
+          test -f ../pat_1.1.0.5_amd64.deb
+          mv ../pat_1.1.0.5_amd64.deb pat_1.1.0.5_linux_amd64.deb
+          dpkg-deb --field pat_1.1.0.5_linux_amd64.deb Package Version Architecture
+          test "$(dpkg-deb --field pat_1.1.0.5_linux_amd64.deb Version)" = '1.1.0.5'
+          test "$(dpkg-deb --field pat_1.1.0.5_linux_amd64.deb Architecture)" = 'amd64'
+          test "$(dpkg-deb --contents pat_1.1.0.5_linux_amd64.deb | grep -c '/usr/bin/pat$')" -gt 0
 
       - name: Verify baseline CPU compatibility
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          dpkg-deb -x pat_1.1.0.4_linux_amd64.deb "$tmp"
+          dpkg-deb -x pat_1.1.0.5_linux_amd64.deb "$tmp"
           binary="$tmp/usr/bin/pat"
           go version -m "$binary" | tee "$tmp/buildinfo"
           grep -q 'GOAMD64=v1' "$tmp/buildinfo"
@@ -117,7 +118,7 @@ jobs:
           "$binary" version
           qemu-x86_64 -cpu qemu64 "$binary" version
 
-      - name: Verify address book search, pagination and groups
+      - name: Verify address book and inquiry catalog
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
@@ -131,7 +132,7 @@ jobs:
           trap cleanup EXIT
           export CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable)"
           npm install --prefix "$tmp/browser" --no-save --no-package-lock playwright-core@1.51.1
-          dpkg-deb -x pat_1.1.0.4_linux_amd64.deb "$tmp/pkg"
+          dpkg-deb -x pat_1.1.0.5_linux_amd64.deb "$tmp/pkg"
           export HOME="$tmp/home"
           export XDG_CONFIG_HOME="$HOME/.config"
           export XDG_DATA_HOME="$HOME/.local/share"
@@ -145,30 +146,31 @@ jobs:
             exit 1
           fi
           NODE_PATH="$tmp/browser/node_modules" node web/tests/addressbook-groups.cjs http://127.0.0.1:18080
+          NODE_PATH="$tmp/browser/node_modules" node web/tests/inquiry-catalog.cjs http://127.0.0.1:18080
 
       - name: Create GitHub Release with Debian asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.md <<'NOTES'
-          Pat 1.1.0.4 for Linux amd64 (DragonSaphir fork).
+          Pat 1.1.0.5 for Linux amd64 (DragonSaphir fork).
 
           Changes:
-          - Live case-insensitive search: callsign and name for contacts, group name and recipient callsigns for groups.
-          - Pages of 10 (default), 50, 100 or all entries, with previous/next navigation.
-          - Search and page size are independent for each tab; checkbox selections persist across pages.
-          - Rename Echtname to Name throughout the contact interface.
-          - Preserves recipient groups, existing contacts and x86-64-v1 CPU compatibility.
-          - Browser tests exercise filters, all page sizes, cross-page selection and Compose.
+          - Add an Inquiries button next to Templates in Compose.
+          - Search and filter inquiries by category, ID or description.
+          - Select multiple inquiries and prepare a normal Winlink request.
+          - Add Update Inquiry Catalog to request the full catalog and import the reply.
+          - Save the catalog locally; existing address book and groups remain available.
+          - Retain x86-64-v1 compatibility and verify both address book and inquiry flows.
 
           The package was built from the merged master branch with freshly
           generated web assets and passes the project's build/test stage.
           NOTES
-          if gh release view v1.1.0.4 >/dev/null 2>&1; then
-            gh release upload v1.1.0.4 pat_1.1.0.4_linux_amd64.deb --clobber
+          if gh release view v1.1.0.5 >/dev/null 2>&1; then
+            gh release upload v1.1.0.5 pat_1.1.0.5_linux_amd64.deb --clobber
           else
-            gh release create v1.1.0.4 pat_1.1.0.4_linux_amd64.deb \
+            gh release create v1.1.0.5 pat_1.1.0.5_linux_amd64.deb \
               --target "$GITHUB_SHA" \
-              --title 'Pat 1.1.0.4 – Suche und Seitennavigation' \
+              --title 'Pat 1.1.0.5 – Winlink Inquiry-Katalog' \
               --notes-file release-notes.md
           fi

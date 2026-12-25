@@ -193,7 +193,7 @@ func refreshInquiryCatalog(catalog inquiryCatalog, messages []*fbb.Message) inqu
 			continue
 		}
 		if entries := readInquiryList(msg); len(entries) > 0 {
-			return inquiryCatalog{Entries: entries, Updated: msg.Date(), MessageID: msg.MID()}
+			return inquiryCatalog{Entries: entries, Updated: msg.Date().UTC(), MessageID: msg.MID()}
 		}
 	}
 	return catalog
